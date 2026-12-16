@@ -1,0 +1,137 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: testes (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...
+
+  linux:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: build
+        env:
+          GOOS: linux
+          GOARCH: ${{ matrix.arch }}
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p dist/mapa-de-rede
+          go build -trimpath -ldflags "-s -w" -o dist/mapa-de-rede/mapa-de-rede .
+          GOOS= GOARCH= go run ./cmd/mkicon build
+          cp build/icon.png dist/mapa-de-rede/mapa-de-rede.png
+          cp packaging/linux/mapa-de-rede.desktop README.md dist/mapa-de-rede/
+          tar -C dist -czf "mapa-de-rede-linux-${{ matrix.arch }}.tar.gz" mapa-de-rede
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mapa-de-rede-linux-${{ matrix.arch }}
+          path: mapa-de-rede-linux-${{ matrix.arch }}.tar.gz
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: ícone do .exe
+        run: |
+          go run ./cmd/mkicon build
+          go install github.com/tc-hib/go-winres@latest
+          go-winres simply --icon build/icon.png --manifest gui \
+            --product-name "Mapa de rede" --file-description "Mapa de rede"
+      - name: build
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p dist
+          # -H=windowsgui: sem janela de console; o app vive na bandeja
+          go build -trimpath -ldflags "-s -w -H=windowsgui" -o dist/mapa-de-rede.exe .
+          cp README.md dist/
+          cd dist && 7z a ../mapa-de-rede-windows-amd64.zip .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mapa-de-rede-windows-amd64
+          path: mapa-de-rede-windows-amd64.zip
+
+  macos:
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: build (universal: Apple Silicon + Intel)
+        env:
+          CGO_ENABLED: "1" # a bandeja no macOS usa Cocoa via cgo
+        run: |
+          GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o build/mapa-de-rede-arm64 .
+          GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o build/mapa-de-rede-amd64 .
+          lipo -create -output build/mapa-de-rede build/mapa-de-rede-arm64 build/mapa-de-rede-amd64
+          lipo -info build/mapa-de-rede
+      - name: pacote .app
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          [[ "$GITHUB_REF" == refs/tags/v* ]] || VERSION="0.0.0-dev"
+          go run ./cmd/mkicon build
+          APP="dist/Mapa de rede.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp build/mapa-de-rede "$APP/Contents/MacOS/"
+          sed "s/VERSION/$VERSION/g" packaging/macos/Info.plist > "$APP/Contents/Info.plist"
+          iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
+          # assinatura ad-hoc (sem conta de desenvolvedor): o Gatekeeper ainda avisa no primeiro uso
+          codesign --force --deep --sign - "$APP"
+          cp README.md dist/
+          cd dist && ditto -c -k --keepParent "Mapa de rede.app" ../mapa-de-rede-macos-universal.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mapa-de-rede-macos-universal
+          path: mapa-de-rede-macos-universal.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true

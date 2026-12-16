@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mapa de rede</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root {
+    --bg: #0f1216; --panel: #171b21; --panel2: #1e232b; --line: #2a313b;
+    --text: #e6e9ee; --muted: #8b95a3; --good: #3fb950; --warn: #d29922; --bad: #f85149;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 8px 16px; padding: 14px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  header .home { color: var(--muted); font-size: 13px; }
+  header .spacer { flex: 1; }
+  button { background: #2f6feb; color: #fff; border: 0; border-radius: 6px; padding: 7px 14px;
+           font: inherit; font-weight: 500; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.ghost { background: transparent; border: 1px solid var(--line); color: var(--text); padding: 4px 10px; font-size: 12px; }
+  #map { height: 52vh; min-height: 340px; background: #0b0d10; border-bottom: 1px solid var(--line); }
+  main { padding: 16px 20px 40px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; cursor: pointer;
+          border-top: 6px solid var(--c); transition: background .15s; }
+  .card.active { background: var(--panel2); outline: 1px solid var(--c); }
+  .card h2 { margin: 0; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .card h2 input { accent-color: var(--c); margin: 0; }
+  .swatch { display: inline-block; width: 22px; height: 4px; border-radius: 2px; background: var(--c); flex: none; }
+  .card .del { background: transparent; border: 0; color: var(--muted); font-size: 18px; line-height: 1; padding: 2px 4px; }
+  .card .del:hover { color: var(--bad); }
+  .card.add { border-top-color: var(--line); border-style: dashed; cursor: default; }
+  .card.add form { display: grid; gap: 8px; margin-top: 10px; }
+  .card.add input { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--text);
+                    padding: 7px 9px; font: inherit; }
+  .card.add .err { color: var(--bad); font-size: 12px; min-height: 1em; }
+  .legend { background: rgba(23,27,33,.92); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+            color: var(--text); font-size: 12px; line-height: 1.7; }
+  .legend div { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .legend div.off { opacity: .35; }
+  .legend b { margin-left: auto; padding-left: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .card .host { color: var(--muted); font-size: 12px; margin: 2px 0 10px; word-break: break-all; }
+  .big { font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .big small { font-size: 14px; color: var(--muted); font-weight: 400; }
+  .kv { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; font-size: 12.5px; margin-top: 8px; }
+  .kv span:nth-child(odd) { color: var(--muted); }
+  .kv span:nth-child(even) { text-align: right; font-variant-numeric: tabular-nums; }
+  .status { font-size: 12px; color: var(--muted); }
+  .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--muted); border-top-color: transparent;
+          border-radius: 50%; animation: s 0.8s linear infinite; vertical-align: -2px; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  .good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  section.detail { margin-top: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px;
+                   border-top: 6px solid var(--c); scroll-margin-top: 12px; }
+  section.detail h3 { margin: 0 0 12px; font-size: 16px; color: var(--c); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  section.detail.flash { animation: flash 1.2s ease-out; }
+  @keyframes flash { from { box-shadow: 0 0 0 3px var(--c); } to { box-shadow: 0 0 0 0 transparent; } }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .grid2 > *, .cards > * { min-width: 0; } /* conteúdo largo (tabelas) rola dentro do bloco em vez de alargar a página */
+  .block { background: var(--panel2); border-radius: 8px; padding: 12px; }
+  .block h4 { margin: 0 0 8px; font-size: 13px; color: var(--muted); font-weight: 500; text-transform: uppercase; letter-spacing: .04em; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; position: sticky; top: 0; background: var(--panel); }
+  td.num, th.num { text-align: right; }
+  tr.hop:hover { background: var(--panel2); cursor: pointer; }
+  .tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 4px; background: var(--line); color: var(--muted); margin-left: 4px; }
+  .tag.warn { background: #3a2d0f; color: var(--warn); } .tag.bad { background: #3d1414; color: var(--bad); }
+  .bar { height: 6px; background: var(--c); border-radius: 3px; min-width: 2px; }
+  .sub { color: var(--muted); font-size: 11.5px; }
+  pre { background: #0b0d10; padding: 10px; border-radius: 6px; overflow: auto; font-size: 12px; color: var(--muted); }
+  details summary { cursor: pointer; color: var(--muted); margin-top: 12px; }
+  .chips span { display: inline-block; background: var(--line); border-radius: 12px; padding: 2px 10px; margin: 2px 4px 2px 0; font-size: 12px; }
+  .note { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--panel2); color: var(--text); }
+  .leaflet-popup-content { font-size: 12.5px; margin: 10px 12px; }
+  .leaflet-container a.leaflet-popup-close-button { color: var(--muted); }
+  .hopnum { background: var(--c); color: #000; font-weight: 700; font-size: 10px; border-radius: 50%;
+            width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; border: 2px solid #0f1216; }
+  .liveRow { display: flex; align-items: baseline; gap: 10px; }
+  .livedot { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .livedot::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--good); animation: pulse 1.6s infinite; }
+  .livedot.stale::before { background: var(--muted); animation: none; }
+  @keyframes pulse { 50% { opacity: .25; } }
+  .spark { display: block; width: 100%; height: 44px; margin: 4px 0 2px; }
+  .card .sep { border-top: 1px solid var(--line); margin: 10px 0 2px; padding-top: 8px; font-size: 11px; color: var(--muted);
+               text-transform: uppercase; letter-spacing: .05em; display: flex; justify-content: space-between; }
+  section.hist { margin-top: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  section.hist h3 { margin: 0; font-size: 16px; }
+  .histHead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { background: transparent; border: 0; border-radius: 0; color: var(--muted); padding: 4px 10px; font-size: 12px; }
+  .seg button.on { background: var(--panel2); color: var(--text); }
+  .hlegend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text); }
+  .hlegend span { display: inline-flex; align-items: center; gap: 6px; }
+  .chartWrap { position: relative; }
+  .chartWrap svg { display: block; width: 100%; }
+  .chartWrap text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .tip { position: absolute; pointer-events: none; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px;
+         padding: 6px 9px; font-size: 12px; line-height: 1.5; white-space: nowrap; display: none; z-index: 5; box-shadow: 0 4px 12px rgba(0,0,0,.4); }
+  .tip .row { display: flex; align-items: center; gap: 6px; }
+  .tip .row b { margin-left: auto; padding-left: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .heat { border-collapse: separate; border-spacing: 2px; font-size: 11px; }
+  .heat th, .heat td { border: 0; padding: 0; text-align: center; }
+  .heat th { position: static; background: none; font-weight: 400; color: var(--muted); padding: 0 2px; }
+  .heat th.rname { text-align: left; padding-right: 10px; white-space: nowrap; color: var(--text); }
+  .heat td { width: 36px; height: 26px; border-radius: 4px; font-variant-numeric: tabular-nums; cursor: default; }
+  .heat td.empty { background: var(--line); color: transparent; opacity: .5; }
+  .heat td.now { outline: 1px solid var(--text); }
+  /* ---------- celular / tela estreita */
+  @media (max-width: 700px) {
+    body { font-size: 13.5px; }
+    header { padding: 10px 12px; }
+    header .home { order: 3; flex-basis: 100%; font-size: 12px; }
+    header .spacer { display: none; }
+    header .status { order: 4; flex-basis: 100%; }
+    #runAll { margin-left: auto; padding: 6px 10px; font-size: 13px; }
+    #map { height: 42vh; min-height: 260px; }
+    main { padding: 10px 10px 30px; }
+    .cards { grid-template-columns: 1fr; gap: 10px; }
+    .card { padding: 12px; }
+    .big { font-size: 26px; }
+    section.detail, section.hist { padding: 12px; margin-top: 12px; }
+    section.detail h3 { font-size: 14px; }
+    .grid2 { grid-template-columns: 1fr; gap: 10px; }
+    .block { padding: 10px; }
+    .histHead { gap: 8px; }
+    .hlegend { flex-basis: 100%; gap: 6px 12px; }
+    .legend { font-size: 11px; line-height: 1.5; padding: 6px 8px; }
+    /* tabela de saltos: esconde desvio e barra */
+    .detail table th:nth-child(8), .detail table td:nth-child(8),
+    .detail table th:nth-child(11), .detail table td:nth-child(11) { display: none; }
+    th, td { padding: 5px 5px; }
+    .heat td { width: 30px; height: 24px; }
+    .tip { font-size: 11px; }
+  }
+  .homeicon { background: #fff; border-radius: 50%; width: 14px; height: 14px; border: 3px solid #2f6feb; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Mapa de rede</h1>
+  <div class="home" id="home">localizando você…</div>
+  <div class="spacer"></div>
+  <span class="status" id="globalStatus"></span>
+  <button id="runAll">Medir todas as rotas</button>
+</header>
+<div id="map"></div>
+<main>
+  <div class="cards" id="cards"></div>
+  <section class="hist" id="hist">
+    <div class="histHead">
+      <h3>Histórico</h3>
+      <div class="seg" id="range">
+        <button data-h="1">1 h</button><button data-h="6">6 h</button><button data-h="24">24 h</button><button data-h="168">7 dias</button><button data-h="720">30 dias</button>
+      </div>
+      <span class="sub" id="histInfo"></span>
+      <span class="spacer" style="flex:1"></span>
+      <div class="hlegend" id="histLegend"></div>
+    </div>
+    <div class="grid2" style="grid-template-columns: 1fr">
+      <div class="block"><h4>Latência média (ping contínuo, 1 por segundo)</h4><div class="chartWrap" id="chartRtt"></div></div>
+      <div class="block"><h4>Perda de pacotes (%)</h4><div class="chartWrap" id="chartLoss"></div></div>
+      <div class="block"><h4>Por hora do dia — mediana da latência (ms) no período</h4>
+        <div style="overflow:auto" class="chartWrap" id="heatWrap"></div>
+        <p class="note">Cor mais clara = latência maior. Passe o mouse para ver p95 e perda. Quanto mais dias de histórico, mais confiável a comparação entre horários.</p></div>
+      <div class="block"><h4>Traceroutes</h4><div style="overflow:auto; max-height: 420px" id="traceHist"></div>
+        <p class="note">Traceroute automático a cada 30 min (mude com <code>-traceroute-a-cada</code>). "Rota mudou" = as redes (AS) atravessadas mudaram em relação ao traceroute anterior da mesma rota.</p></div>
+    </div>
+  </section>
+  <div id="details"></div>
+  <p class="note">
+    Como ler: a posição de cada salto vem de bases de geolocalização por IP (ipwho.is e ipapi.is) e é só uma estimativa.
+    Cada salto passa por um teste de física: a luz na fibra anda ~200 km/ms, então com RTT de <i>x</i> ms o roteador está a no máximo ~<i>x</i>×100 km de você.
+    Localizações que violam isso (comum em IPs anycast como 8.8.8.8 e 1.1.1.1, que "moram" nos EUA no cadastro) são marcadas como <span class="tag warn">impossível</span>
+    e posicionadas no último ponto plausível. Saltos com IP privado/CGNAT ficam na sua casa. Linhas tracejadas = trecho estimado.
+  </p>
+</main>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt = (v, d = 1) => v == null ? "—" : Number(v).toFixed(d);
+const km = v => v == null ? "—" : Number(v).toLocaleString("pt-BR") + " km";
+
+// no celular, arrastar com um dedo rola a página em vez do mapa (pinça e botões continuam dando zoom)
+const map = L.map("map", { worldCopyJump: true, zoomSnap: 0.5, dragging: !L.Browser.mobile }).setView([-10, -50], 3);
+L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+  attribution: "Tiles &copy; Esri", maxZoom: 16,
+}).addTo(map);
+L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {
+  maxZoom: 16, opacity: .7,
+}).addTo(map);
+
+let TARGETS = {}, HOME = null;
+const results = {}, layers = {}, visible = {};
+let selected = null;
+
+function latClass(ms) { return ms == null ? "" : ms < 30 ? "good" : ms < 80 ? "warn" : "bad"; }
+function lossClass(p) { return p == null ? "" : p === 0 ? "good" : p < 5 ? "warn" : "bad"; }
+
+// Arco suave (grande círculo aproximado) entre dois pontos, p/ a linha não ficar reta demais.
+// `lane` separa rotas que passam pelos mesmos pontos: cada uma curva um pouco diferente.
+function arc(a, b, lane = 0, n = 24) {
+  const pts = [], d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const off = lane === 0 ? 0 : (lane % 2 ? 1 : -1) * Math.ceil(lane / 2);
+  const bend = Math.max(-12, Math.min(d * (0.12 + 0.09 * off), 12));
+  const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+  const nx = -(b[1] - a[1]) / (d || 1), ny = (b[0] - a[0]) / (d || 1);
+  const cx = mx + nx * bend, cy = my + ny * bend;
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    pts.push([(1-t)**2*a[0] + 2*(1-t)*t*cx + t*t*b[0], (1-t)**2*a[1] + 2*(1-t)*t*cy + t*t*b[1]]);
+  }
+  return pts;
+}
+
+function hopPopup(h, r) {
+  const g = h.geo || {};
+  const rep = h.geo_reported;
+  return `<b>Salto ${h.ttl}</b> · ${esc(r.name)}<br>
+    <code>${esc(h.ip)}</code>${h.hostname ? `<br><span class="sub">${esc(h.hostname)}</span>` : ""}<br>
+    ${esc([g.city, g.region, g.country].filter(Boolean).join(", "))}${g.estimated ? ' <span class="tag warn">estimado</span>' : ""}<br>
+    ${g.asn ? `AS${g.asn} · ` : ""}${esc(g.org || "")}<br>
+    RTT ${fmt(h.min, 1)} / <b>${fmt(h.avg, 1)}</b> / ${fmt(h.max, 1)} ms · perda ${fmt(h.loss_pct, 0)}%
+    ${(h.geo_alts || []).map(a => `<br><span class="sub">${esc(a.source)} diz: ${esc(a.city)}, ${esc(a.country)}</span>`).join("")}
+    ${rep ? `<br><span class="warn">Base diz ${esc(rep.city)}, ${esc(rep.country)} (${esc(rep.source)}) — impossível com ${fmt(h.min,1)} ms</span>` : ""}`;
+}
+
+function draw(key) {
+  if (layers[key]) { map.removeLayer(layers[key]); delete layers[key]; }
+  const r = results[key];
+  if (!r || r.error || !visible[key]) return;
+  const color = TARGETS[key]?.color || r.color, grp = L.layerGroup();
+  const lane = Object.keys(TARGETS).indexOf(key);
+  // marcadores de rotas diferentes no mesmo lugar: cada rota desloca para um lado
+  const ang = lane * 2.1, rad = lane ? 11 : 0;
+  const dx = Math.round(Math.cos(ang) * rad), dy = Math.round(Math.sin(ang) * rad);
+  let prev = [r.home.lat, r.home.lon];
+  const seen = new Map();
+  const stops = r.hops.filter(h => h.geo);
+  // destino (se não respondeu no traceroute, adiciona o ponto final do ping)
+  const reachedIp = r.hops.some(h => h.ip === r.dest.ip);
+  if (!reachedIp && r.dest.geo) stops.push({ ttl: "★", ip: r.dest.ip, geo: r.dest.geo, geo_reported: r.dest.reported,
+      min: r.ping?.min, avg: r.ping?.avg, max: r.ping?.max, loss_pct: r.ping?.loss_pct });
+  for (const h of stops) {
+    const p = [h.geo.lat, h.geo.lon];
+    const est = !!h.geo.estimated;
+    if (Math.abs(p[0] - prev[0]) > 0.01 || Math.abs(p[1] - prev[1]) > 0.01) {
+      L.polyline(arc(prev, p, lane), { color, weight: 3, opacity: .85, dashArray: est ? "6 6" : null }).addTo(grp);
+    }
+    // marcadores: agrupa saltos no mesmo ponto
+    const k = p.map(v => v.toFixed(2)).join(",");
+    const off = seen.get(k) || 0; seen.set(k, off + 1);
+    if (!h.private) {
+      const icon = L.divIcon({ className: "", html: `<div class="hopnum" style="--c:${color}; transform: translate(${dx + off*12}px, ${dy - off*12}px)">${h.ttl}</div>`, iconSize: [18, 18], iconAnchor: [9, 9] });
+      L.marker(p, { icon }).bindPopup(hopPopup(h, r)).addTo(grp);
+    }
+    prev = p;
+  }
+  grp.addTo(map);
+  layers[key] = grp;
+  renderLegend();
+}
+
+const legend = L.control({ position: "bottomleft" });
+legend.onAdd = () => {
+  const d = L.DomUtil.create("div", "legend");
+  L.DomEvent.disableClickPropagation(d);
+  d.addEventListener("click", e => {
+    const row = e.target.closest("[data-k]");
+    if (row) toggle(row.dataset.k, !visible[row.dataset.k]);
+  });
+  return d;
+};
+legend.addTo(map);
+function renderLegend() {
+  legend.getContainer().innerHTML = Object.values(TARGETS).map(t => {
+    const la = liveStats(live[t.key], STATS_WINDOW).avg;
+    const r = results[t.key], ms = la != null ? fmt(la, 1) + " ms" : r && r !== "loading" && !r.error ? fmt(r.stats.final_rtt_ms, 1) + " ms" : "—";
+    return `<div data-k="${esc(t.key)}" class="${visible[t.key] ? "" : "off"}" style="--c:${esc(t.color)}" title="mostrar/esconder">
+      <span class="swatch"></span>${esc(t.name)}<b>${ms}</b></div>`;
+  }).join("") || '<span class="sub">nenhuma rota</span>';
+}
+function toggle(key, on) {
+  visible[key] = on;
+  const cb = document.querySelector(`input[data-k="${CSS.escape(key)}"]`);
+  if (cb) cb.checked = on;
+  draw(key); renderLegend();
+}
+
+function drawHome() {
+  if (!HOME) return;
+  L.marker([HOME.lat, HOME.lon], { icon: L.divIcon({ className: "", html: '<div class="homeicon"></div>', iconSize: [14, 14], iconAnchor: [7, 7] }), zIndexOffset: 1000 })
+    .bindPopup(`<b>Você</b><br>${esc(HOME.city)}, ${esc(HOME.country)}<br>AS${esc(HOME.asn)} · ${esc(HOME.org)}`).addTo(map);
+}
+
+function fitAll() {
+  const b = [];
+  if (HOME) b.push([HOME.lat, HOME.lon]);
+  for (const k in results) if (visible[k] && results[k].hops) for (const h of results[k].hops) if (h.geo) b.push([h.geo.lat, h.geo.lon]);
+  if (b.length > 1) map.fitBounds(b, { padding: [40, 40], maxZoom: 6 });
+}
+
+function renderCard(key) {
+  const el = document.getElementById(`card-${key}`);
+  if (!el) return;
+  const body = el.querySelector(".body");
+  if (!body.querySelector(".live")) body.innerHTML = `<div class="live"></div><div class="trace"></div>`;
+  renderLive(key);
+  renderTracePart(key);
+}
+
+function ago(ms) {
+  const s = Math.max(0, (Date.now() - ms) / 1000);
+  return s < 60 ? "agora" : s < 3600 ? `há ${Math.floor(s / 60)} min` : s < 86400 ? `há ${Math.floor(s / 3600)} h` : `há ${Math.floor(s / 86400)} d`;
+}
+function measuredMs(r) { return r?.measured_at ? new Date(r.measured_at.replace(" ", "T")).getTime() : null; }
+
+function renderTracePart(key) {
+  const el = document.querySelector(`#card-${CSS.escape(key)} .trace`);
+  if (!el) return;
+  const r = results[key], st = r?.stats;
+  let html;
+  if (r === "loading") html = `<div class="status"><span class="spin"></span> rodando traceroute…</div>`;
+  else if (!r) html = `<div class="status">traceroute ainda não feito</div>`;
+  else if (r.error) html = `<div class="bad">${esc(r.error)}</div>`;
+  else html = `<div class="kv">
+        <span>Saltos</span><span>${st.hops_total} (${st.hops_silent} mudos)</span>
+        <span>Distância da rota</span><span>${km(st.path_km)}</span>
+        <span>Países</span><span>${esc(st.countries.join(", ") || "—")}</span>
+        <span>Destino alcançado</span><span class="${st.reached ? "good" : "warn"}">${st.reached ? "sim" : "não (filtra ICMP)"}</span>
+      </div>`;
+  const when = r && r !== "loading" && !r.error ? `<span>${ago(measuredMs(r))}</span>` : "";
+  el.innerHTML = `<div class="sep"><span>Traceroute</span>${when}</div>${html}`;
+}
+
+// ---------------- ping ao vivo
+const live = {};          // key -> [{t, rtt}]
+const LIVE_WINDOW = 120;  // segundos no gráfico do card
+const STATS_WINDOW = 60;  // segundos nas estatísticas do card
+let liveConnected = false;
+
+function liveStats(arr, secs) {
+  const cut = Date.now() - secs * 1000, a = (arr || []).filter(s => s.t >= cut);
+  const ok = a.filter(s => s.rtt != null).map(s => s.rtt);
+  let jit = 0; for (let i = 1; i < ok.length; i++) jit += Math.abs(ok[i] - ok[i - 1]);
+  return {
+    n: a.length, recv: ok.length,
+    loss: a.length ? 100 * (a.length - ok.length) / a.length : null,
+    avg: ok.length ? ok.reduce((x, y) => x + y, 0) / ok.length : null,
+    min: ok.length ? Math.min(...ok) : null, max: ok.length ? Math.max(...ok) : null,
+    jitter: ok.length > 1 ? jit / (ok.length - 1) : null,
+  };
+}
+
+function liveSpark(arr, color) {
+  const W = 240, H = 44, now = Date.now(), t0 = now - LIVE_WINDOW * 1000;
+  const a = (arr || []).filter(s => s.t >= t0);
+  const ok = a.filter(s => s.rtt != null).map(s => s.rtt);
+  if (!a.length) return `<svg class="spark" viewBox="0 0 ${W} ${H}"></svg>`;
+  let lo = Math.min(...ok, Infinity), hi = Math.max(...ok, -Infinity);
+  if (!ok.length) { lo = 0; hi = 10; }
+  if (hi - lo < 10) { const m = (hi + lo) / 2; lo = Math.max(0, m - 5); hi = lo + 10; }
+  const x = t => ((t - t0) / (LIVE_WINDOW * 1000)) * W, y = v => H - 6 - ((v - lo) / (hi - lo)) * (H - 10);
+  let d = "", pen = false, lost = "";
+  for (const s of a) {
+    if (s.rtt == null) { pen = false; lost += `<rect x="${x(s.t) - 1}" y="${H - 4}" width="2" height="4" rx="1" fill="var(--bad)"/>`; continue; }
+    d += `${pen ? "L" : "M"}${x(s.t).toFixed(1)},${y(s.rtt).toFixed(1)}`; pen = true;
+  }
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="latência dos últimos ${LIVE_WINDOW} segundos">
+    <path d="${d}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>${lost}</svg>`;
+}
+
+function renderLive(key) {
+  const el = document.querySelector(`#card-${CSS.escape(key)} .live`);
+  if (!el || !TARGETS[key]) return;
+  const arr = live[key] || [], last = arr[arr.length - 1];
+  const st = liveStats(arr, STATS_WINDOW);
+  const fresh = liveConnected && last && Date.now() - last.t < 5000;
+  const cur = last ? last.rtt : null;
+  el.innerHTML = `
+    <div class="liveRow">
+      <div class="big ${cur == null ? (last ? "bad" : "") : latClass(cur)}">${last ? (cur == null ? "perdido" : fmt(cur, 1) + "<small> ms</small>") : "—"}</div>
+      <span class="livedot ${fresh ? "" : "stale"}">${fresh ? "ao vivo" : "sem dados"}</span>
+    </div>
+    ${liveSpark(arr, TARGETS[key].color)}
+    <div class="kv">
+      <span>Média ${STATS_WINDOW} s</span><span class="${latClass(st.avg)}">${fmt(st.avg, 1)} ms</span>
+      <span>mín / máx</span><span>${fmt(st.min, 1)} / ${fmt(st.max, 1)} ms</span>
+      <span>Jitter</span><span>${fmt(st.jitter, 2)} ms</span>
+      <span>Perda (${st.n} pings)</span><span class="${lossClass(st.loss)}">${fmt(st.loss, 1)}%</span>
+    </div>`;
+}
+
+let liveDirty = new Set(), liveRaf = 0;
+function markLive(key) {
+  liveDirty.add(key);
+  if (!liveRaf) liveRaf = requestAnimationFrame(() => {
+    liveRaf = 0;
+    for (const k of liveDirty) renderLive(k);
+    liveDirty.clear();
+    renderLegend();
+  });
+}
+
+function connectLive() {
+  const es = new EventSource("/api/live");
+  es.addEventListener("open", () => { liveConnected = true; });
+  es.addEventListener("error", () => { liveConnected = false; for (const k in TARGETS) markLive(k); });
+  es.addEventListener("snapshot", e => {
+    const snap = JSON.parse(e.data);
+    for (const k in snap) live[k] = snap[k].map(s => ({ t: s.t, rtt: s.rtt }));
+    for (const k in TARGETS) markLive(k);
+  });
+  es.addEventListener("sample", e => {
+    const s = JSON.parse(e.data);
+    (live[s.key] ||= []).push({ t: s.t, rtt: s.rtt });
+    if (live[s.key].length > 400) live[s.key].splice(0, live[s.key].length - 300);
+    markLive(s.key);
+  });
+  es.addEventListener("trace", e => {
+    const { result, summary } = JSON.parse(e.data);
+    if (!TARGETS[result.key] || results[result.key] === "loading") return; // quem pediu já vai receber a resposta
+    results[result.key] = result;
+    renderCard(result.key); draw(result.key); renderDetail(result.key); renderLegend();
+    addTraceToHistory(summary);
+  });
+  es.addEventListener("minute", () => scheduleHistory());
+}
+
+// ---------------- histórico
+let histHours = null, hist = null, histTimer = 0;
+function scheduleHistory() { clearTimeout(histTimer); histTimer = setTimeout(loadHistory, 1500); }
+async function loadHistory() {
+  try {
+    if (histHours == null) { // primeira carga: escolhe o menor período que cobre o histórico existente
+      const probe = await (await fetch(`/api/history?horas=720`)).json();
+      const span = probe.oldest ? (Date.now() - probe.oldest) / 3600000 : 0;
+      histHours = [1, 6, 24, 168, 720].find(h => h >= span) || 720;
+      document.querySelectorAll("#range button").forEach(x => x.classList.toggle("on", +x.dataset.h === histHours));
+    }
+    hist = await (await fetch(`/api/history?horas=${histHours}`)).json();
+  } catch { return; }
+  renderHistory();
+}
+function addTraceToHistory(sum) {
+  if (!hist || !sum) return;
+  if (!hist.traces.some(t => t.t === sum.t && t.key === sum.key)) hist.traces.push(sum);
+  renderTraceTable();
+}
+
+function fmtTime(ms, withDay) {
+  const d = new Date(ms);
+  const hm = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  return withDay ? `${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} ${hm}` : hm;
+}
+function niceMax(v) {
+  if (!(v > 0)) return 10;
+  const p = Math.pow(10, Math.floor(Math.log10(v))), n = v / p;
+  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
+}
+
+// Gráfico de linhas, uma por rota, com crosshair e tooltip.
+function lineChart(el, field, unit, digits) {
+  const W = Math.max(320, el.clientWidth || 800), H = 200, ml = 44, mr = 12, mt = 10, mb = 24;
+  const keys = Object.keys(TARGETS).filter(k => hist.series[k]?.length);
+  if (!keys.length) { el.innerHTML = `<div class="status" style="padding:30px 0">Sem dados ainda: o ping contínuo grava um ponto por minuto.</div>`; return; }
+  const from = hist.from, to = hist.to, step = hist.step_min * 60000;
+  let vmax = 0;
+  for (const k of keys) for (const p of hist.series[k]) if (p[field] != null) vmax = Math.max(vmax, p[field]);
+  vmax = niceMax(vmax * 1.05 || (field === "loss" ? 1 : 10));
+  const x = t => ml + ((t - from) / (to - from)) * (W - ml - mr);
+  const y = v => mt + (1 - v / vmax) * (H - mt - mb);
+  const withDay = histHours > 24;
+  let g = "";
+  for (let i = 0; i <= 4; i++) {
+    const v = vmax * i / 4, yy = y(v);
+    g += `<line x1="${ml}" x2="${W - mr}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-width="1"/>
+          <text x="${ml - 6}" y="${yy + 4}" text-anchor="end">${+v.toFixed(vmax < 2 ? 2 : vmax < 20 ? 1 : 0)}</text>`;
+  }
+  const nt = Math.max(2, Math.floor((W - ml - mr) / 110));
+  for (let i = 0; i <= nt; i++) {
+    const t = from + (to - from) * i / nt;
+    g += `<text x="${x(t)}" y="${H - 6}" text-anchor="${i === 0 ? "start" : i === nt ? "end" : "middle"}">${fmtTime(t, withDay)}</text>`;
+  }
+  let lines = "";
+  for (const k of keys) {
+    let d = "", prevT = null;
+    const ser = hist.series[k], isolated = [];
+    ser.forEach((p, i) => {
+      const v = p[field];
+      if (v == null) { prevT = null; return; }
+      const gap = prevT == null || p.t - prevT > step * 1.5; // buraco = servidor desligado
+      const next = ser[i + 1], joinsNext = next && next[field] != null && next.t - p.t <= step * 1.5;
+      if (gap && !joinsNext) isolated.push([x(p.t + step / 2), y(v)]);
+      d += `${gap ? "M" : "L"}${x(p.t + step / 2).toFixed(1)},${y(v).toFixed(1)}`;
+      prevT = p.t;
+    });
+    lines += `<path d="${d}" fill="none" stroke="${TARGETS[k].color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`
+      + isolated.map(([cx, cy]) => `<circle cx="${cx}" cy="${cy}" r="3" fill="${TARGETS[k].color}"/>`).join("");
+  }
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${field === "loss" ? "perda" : "latência"} por rota ao longo do tempo">
+    ${g}${lines}<line class="xh" y1="${mt}" y2="${H - mb}" stroke="var(--muted)" stroke-width="1" visibility="hidden"/>
+    <g class="dots"></g><rect x="${ml}" y="${mt}" width="${W - ml - mr}" height="${H - mt - mb}" fill="transparent"/></svg><div class="tip"></div>`;
+  const svg = el.querySelector("svg"), tip = el.querySelector(".tip"), xh = el.querySelector(".xh"), dots = el.querySelector(".dots");
+  svg.style.touchAction = "pan-y";
+  const onMove = ev => {
+    const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) * (W / r.width);
+    const t = from + ((px - ml) / (W - ml - mr)) * (to - from);
+    const bt = Math.floor(t / step) * step;
+    const rows = [], dd = [];
+    for (const k of keys) {
+      const p = hist.series[k].find(q => q.t === bt);
+      if (!p || p[field] == null) continue;
+      rows.push(`<div class="row"><span class="swatch" style="--c:${TARGETS[k].color}"></span>${esc(TARGETS[k].name)}<b>${fmt(p[field], digits)} ${unit}</b></div>`);
+      dd.push(`<circle cx="${x(bt + step / 2)}" cy="${y(p[field])}" r="4" fill="${TARGETS[k].color}" stroke="var(--panel2)" stroke-width="2"/>`);
+    }
+    if (!rows.length) { tip.style.display = "none"; xh.setAttribute("visibility", "hidden"); dots.innerHTML = ""; return; }
+    const cx = x(bt + step / 2);
+    xh.setAttribute("x1", cx); xh.setAttribute("x2", cx); xh.setAttribute("visibility", "visible");
+    dots.innerHTML = dd.join("");
+    tip.innerHTML = `<div class="sub">${fmtTime(bt, true)}${hist.step_min > 1 ? ` – ${fmtTime(bt + step, false)}` : ""}</div>${rows.join("")}`;
+    tip.style.display = "block";
+    const left = (cx / W) * r.width;
+    tip.style.left = (left + 14 + tip.offsetWidth > r.width ? left - tip.offsetWidth - 14 : left + 14) + "px";
+    tip.style.top = "8px";
+  };
+  svg.addEventListener("pointermove", onMove);
+  svg.addEventListener("pointerdown", onMove);
+  svg.addEventListener("pointerleave", () => { tip.style.display = "none"; xh.setAttribute("visibility", "hidden"); dots.innerHTML = ""; });
+}
+
+// Rampa sequencial de um tom só (azul), do escuro (baixa latência) ao claro (alta).
+const RAMP = ["#14304f", "#1a4573", "#1f5b98", "#2a72c0", "#4a8fdc", "#79adea", "#a9cbf3", "#d6e7fa"];
+function heatmap(el) {
+  const keys = Object.keys(TARGETS).filter(k => hist.hourly[k]);
+  if (!keys.length) { el.innerHTML = `<div class="status" style="padding:20px 0">Sem dados ainda.</div>`; return; }
+  const vals = keys.flatMap(k => hist.hourly[k].map(h => h.median).filter(v => v != null));
+  const lo = Math.min(...vals), hi = Math.max(...vals), nowH = new Date().getHours();
+  const cell = (k, h) => {
+    if (h.median == null) return `<td class="empty${h.hour === nowH ? " now" : ""}">·</td>`;
+    const i = hi > lo ? Math.min(RAMP.length - 1, Math.floor(((h.median - lo) / (hi - lo)) * RAMP.length)) : 2;
+    const tip = `${TARGETS[k].name} · ${String(h.hour).padStart(2, "0")}h\nmediana ${fmt(h.median, 1)} ms · p95 ${fmt(h.p95, 1)} ms\nperda ${fmt(h.loss, 2)}% · ${h.sent} pings`;
+    return `<td style="background:${RAMP[i]}; color:${i >= 5 ? "#0f1216" : "#e6e9ee"}" class="${h.hour === nowH ? "now" : ""}" title="${esc(tip)}">${Math.round(h.median)}</td>`;
+  };
+  el.innerHTML = `<table class="heat"><thead><tr><th></th>${[...Array(24).keys()].map(h => `<th>${String(h).padStart(2, "0")}h</th>`).join("")}</tr></thead>
+    <tbody>${keys.map(k => `<tr><th class="rname"><span class="swatch" style="--c:${TARGETS[k].color}"></span> ${esc(TARGETS[k].name)}</th>
+      ${hist.hourly[k].map(h => cell(k, h)).join("")}</tr>`).join("")}</tbody></table>`;
+  // em tela estreita, rola até a hora atual
+  const nowCell = el.querySelector("td.now");
+  if (nowCell && el.scrollWidth > el.clientWidth) el.scrollLeft = nowCell.offsetLeft - el.clientWidth / 2;
+}
+
+function renderTraceTable() {
+  const el = $("#traceHist");
+  if (!hist) return;
+  const trs = hist.traces.filter(t => TARGETS[t.key]).sort((a, b) => a.t - b.t);
+  const prevPath = {}, rows = [];
+  for (const t of trs) {
+    const path = (t.as_path || []).join(" › ");
+    const changed = prevPath[t.key] != null && prevPath[t.key] !== path && !t.error;
+    if (!t.error) prevPath[t.key] = path;
+    rows.push(`<tr>
+      <td>${fmtTime(t.t, true)}</td>
+      <td><span class="swatch" style="--c:${TARGETS[t.key].color}"></span> ${esc(TARGETS[t.key].name)}</td>
+      <td class="sub">${t.auto ? "automático" : "manual"}</td>
+      ${t.error ? `<td colspan="5" class="bad">${esc(t.error)}</td>` : `
+      <td class="num"><b class="${latClass(t.rtt)}">${fmt(t.rtt, 1)}</b></td>
+      <td class="num ${lossClass(t.loss)}">${fmt(t.loss, 1)}%</td>
+      <td class="num">${t.hops}</td>
+      <td class="num">${km(t.path_km)}</td>
+      <td>${esc(path) || "—"}${changed ? ' <span class="tag warn">rota mudou</span>' : ""}</td>`}
+    </tr>`);
+  }
+  el.innerHTML = rows.length ? `<table><thead><tr><th>Quando</th><th>Rota</th><th></th><th class="num">RTT ms</th><th class="num">perda</th>
+    <th class="num">saltos</th><th class="num">distância</th><th>Redes (AS)</th></tr></thead><tbody>${rows.reverse().join("")}</tbody></table>`
+    : `<div class="status">Nenhum traceroute no período.</div>`;
+}
+
+function renderHistory() {
+  if (!hist) return;
+  const n = Object.values(hist.series).reduce((a, s) => a + s.length, 0);
+  $("#histInfo").textContent = n ? `pontos de ${hist.step_min} min` : "";
+  $("#histLegend").innerHTML = Object.values(TARGETS).map(t => `<span><span class="swatch" style="--c:${t.color}"></span>${esc(t.name)}</span>`).join("");
+  lineChart($("#chartRtt"), "avg", "ms", 1);
+  lineChart($("#chartLoss"), "loss", "%", 1);
+  heatmap($("#heatWrap"));
+  renderTraceTable();
+}
+
+function renderCards() {
+  $("#cards").innerHTML = Object.entries(TARGETS).map(([k, t]) => `
+    <div class="card" id="card-${esc(k)}" style="--c:${esc(t.color)}">
+      <h2><input type="checkbox" ${visible[k] ? "checked" : ""} data-k="${esc(k)}" title="mostrar no mapa">
+        <span class="swatch"></span> ${esc(t.name)}
+        <span class="spacer" style="flex:1"></span><button class="ghost" data-run="${esc(k)}">medir</button>
+        <button class="del" data-del="${esc(k)}" title="remover esta rota">×</button></h2>
+      <div class="host">${esc(t.host)}</div>
+      <div class="body"></div>
+    </div>`).join("") + `
+    <div class="card add">
+      <h2>+ Adicionar rota</h2>
+      <form id="addForm" autocomplete="off">
+        <input name="host" placeholder="IP ou domínio (ex.: 9.9.9.9, netflix.com)" required>
+        <input name="name" placeholder="Nome (opcional)">
+        <button type="submit">Adicionar e medir</button>
+        <div class="err"></div>
+      </form>
+    </div>`;
+  for (const k in TARGETS) renderCard(k);
+  if (selected) document.querySelectorAll(".card").forEach(c => c.classList.toggle("active", c.id === `card-${selected}`));
+  renderLegend();
+  syncDetails();
+}
+
+function initCardEvents() {
+  $("#cards").addEventListener("click", e => {
+    const cb = e.target.closest("input[data-k]");
+    if (cb) { toggle(cb.dataset.k, cb.checked); return; }
+    const b = e.target.closest("button[data-run]");
+    if (b) { select(b.dataset.run); run(b.dataset.run); return; }
+    const del = e.target.closest("button[data-del]");
+    if (del) { removeTarget(del.dataset.del); return; }
+    const c = e.target.closest(".card:not(.add)");
+    if (c) select(c.id.slice(5));
+  });
+  $("#cards").addEventListener("submit", async e => {
+    e.preventDefault();
+    const f = e.target, err = f.querySelector(".err"), btn = f.querySelector("button");
+    err.textContent = ""; btn.disabled = true;
+    try {
+      const res = await fetch("/api/targets", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ host: f.host.value, name: f.name.value }) });
+      const t = await res.json();
+      if (!res.ok) throw new Error(t.error || res.statusText);
+      TARGETS[t.key] = t; visible[t.key] = true;
+      renderCards();
+      select(t.key);
+      await run(t.key);
+      fitAll();
+    } catch (ex) {
+      const e2 = $("#addForm .err"); if (e2) e2.textContent = ex.message;
+      const b2 = $("#addForm button"); if (b2) b2.disabled = false;
+    }
+  });
+}
+
+async function removeTarget(key) {
+  const t = TARGETS[key];
+  if (!t || !confirm(`Remover a rota "${t.name}" (${t.host})?`)) return;
+  const res = await fetch(`/api/targets/${encodeURIComponent(key)}`, { method: "DELETE" });
+  if (!res.ok) { alert("Não consegui remover: " + ((await res.json()).error || res.statusText)); return; }
+  if (layers[key]) { map.removeLayer(layers[key]); delete layers[key]; }
+  delete TARGETS[key]; delete results[key]; delete visible[key];
+  if (selected === key) selected = null;
+  renderCards();
+  // as rotas restantes mudam de "faixa"; redesenha para manter as linhas separadas
+  for (const k in TARGETS) draw(k);
+}
+
+function sparkline(samples, color) {
+  if (!samples?.length) return "";
+  const w = 300, h = 60, mn = Math.min(...samples), mx = Math.max(...samples), rg = (mx - mn) || 1;
+  const pts = samples.map((v, i) => `${(i / Math.max(samples.length - 1, 1)) * w},${h - 4 - ((v - mn) / rg) * (h - 8)}`).join(" ");
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none">
+    <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+    <div class="sub">${samples.length} pings · ${fmt(mn, 1)}–${fmt(mx, 1)} ms</div>`;
+}
+
+// Destaca o card e leva até o painel de detalhes da rota.
+function select(key, scroll = true) {
+  selected = key;
+  document.querySelectorAll(".card").forEach(c => c.classList.toggle("active", c.id === `card-${key}`));
+  const d = document.getElementById(`detail-${key}`);
+  if (d && scroll) {
+    d.scrollIntoView({ behavior: "smooth", block: "start" });
+    d.classList.remove("flash"); void d.offsetWidth; d.classList.add("flash");
+  }
+}
+
+// Um painel de detalhes por rota, na mesma ordem dos cards.
+function syncDetails() {
+  const box = $("#details");
+  for (const sec of [...box.children]) if (!TARGETS[sec.id.slice(7)]) sec.remove();
+  for (const k in TARGETS) {
+    let sec = document.getElementById(`detail-${k}`);
+    if (!sec) { sec = document.createElement("section"); sec.className = "detail"; sec.id = `detail-${k}`; }
+    box.appendChild(sec); // appendChild move para o fim: garante a ordem
+    renderDetail(k);
+  }
+}
+
+function renderDetail(key) {
+  const d = document.getElementById(`detail-${key}`), t = TARGETS[key];
+  if (!d || !t) return;
+  const r = results[key], color = t.color;
+  d.style.setProperty("--c", color);
+  const head = `<h3><span class="swatch"></span>${esc(t.name)} — ${esc(t.host)}`;
+  if (!r) { d.innerHTML = `${head}</h3><div class="status">ainda não medido</div>`; return; }
+  if (r === "loading") { d.innerHTML = `${head}</h3><div class="status"><span class="spin"></span> rodando traceroute + ping…</div>`; return; }
+  if (r.error) { d.innerHTML = `${head}</h3><div class="bad">${esc(r.error)}</div>`; return; }
+  const st = r.stats, p = r.ping || {};
+  const maxAvg = Math.max(...r.hops.map(h => h.avg || 0), 1);
+  const rows = r.hops.map(h => {
+    const g = h.geo || {};
+    const tags = [];
+    if (h.private) tags.push('<span class="tag">privado</span>');
+    if (h.geo_reported) tags.push('<span class="tag warn">geo impossível</span>');
+    if (!h.ip) tags.push('<span class="tag">sem resposta</span>');
+    if (st.worst_jump && st.worst_jump.ttl === h.ttl && h.delta > 5) tags.push('<span class="tag bad">maior salto de latência</span>');
+    if (st.foreign_hops.includes(h.ttl)) tags.push('<span class="tag warn">fora do país</span>');
+    return `<tr class="hop" data-ttl="${h.ttl}">
+      <td class="num">${h.ttl}</td>
+      <td><code>${esc(h.ip || "*")}</code>${h.alt_ips?.length ? `<div class="sub">+ ${esc(h.alt_ips.join(", "))}</div>` : ""}${h.hostname ? `<div class="sub">${esc(h.hostname)}</div>` : ""}</td>
+      <td>${h.ip ? esc([g.city, g.country].filter(Boolean).join(", ")) : ""}${tags.join("")}
+        ${h.geo_reported ? `<div class="sub">base: ${esc(h.geo_reported.city)}, ${esc(h.geo_reported.country)}</div>` : ""}</td>
+      <td>${g.asn ? `AS${g.asn}` : ""}<div class="sub">${esc(g.org || "")}</div></td>
+      <td class="num">${fmt(h.min)}</td><td class="num"><b class="${latClass(h.avg)}">${fmt(h.avg)}</b></td><td class="num">${fmt(h.max)}</td>
+      <td class="num">${fmt(h.stddev, 2)}</td>
+      <td class="num ${h.delta > 10 ? "bad" : h.delta > 3 ? "warn" : ""}">${h.delta == null ? "—" : (h.delta >= 0 ? "+" : "") + fmt(h.delta)}</td>
+      <td class="num ${lossClass(h.loss_pct)}">${fmt(h.loss_pct, 0)}%</td>
+      <td style="width:90px"><div class="bar" style="--c:${color}; width:${((h.avg || 0) / maxAvg) * 100}%"></div></td>
+    </tr>`;
+  }).join("");
+  const dg = r.dest.geo || {};
+  d.innerHTML = `
+    ${head} (${esc(r.dest.ip)}) <span class="sub">medido em ${esc(r.measured_at)} · ${st.duration_s}s</span></h3>
+    <div class="grid2">
+      <div class="block"><h4>Latência fim a fim (ping)</h4>
+        <div class="kv">
+          <span>mín / méd / máx</span><span>${fmt(p.min, 1)} / <b>${fmt(p.avg, 1)}</b> / ${fmt(p.max, 1)} ms</span>
+          <span>mediana / p95</span><span>${fmt(p.p50, 1)} / ${fmt(p.p95, 1)} ms</span>
+          <span>desvio padrão</span><span>${fmt(p.stddev, 2)} ms</span>
+          <span>jitter (média |Δ|)</span><span>${fmt(p.jitter, 2)} ms</span>
+          <span>pacotes</span><span>${p.received ?? 0}/${p.sent ?? 0} <span class="${lossClass(p.loss_pct)}">(${fmt(p.loss_pct, 1)}% perda)</span></span>
+        </div>
+        ${sparkline(p.samples, color)}
+      </div>
+      <div class="block"><h4>Geografia da rota</h4>
+        <div class="kv">
+          <span>Destino (estimado)</span><span>${esc([dg.city, dg.country].filter(Boolean).join(", "))}${dg.estimated ? ' <span class="tag warn">anycast</span>' : ""}</span>
+          <span>Distância em linha reta</span><span>${km(st.direct_km)}</span>
+          <span>Distância percorrida</span><span>${km(st.path_km)}</span>
+          <span>Fator de desvio (rota/reta)</span><span class="${st.stretch > 2 ? "bad" : st.stretch > 1.4 ? "warn" : ""}">${st.stretch ?? "—"}${st.stretch ? "×" : ""}</span>
+          <span>RTT mínimo teórico (luz na fibra)</span><span>${fmt(st.theoretical_min_rtt_ms, 1)} ms</span>
+          <span>Latência além do teórico</span><span>${fmt(st.latency_overhead_ms, 1)} ms</span>
+          <span>Saltos fora de ${esc(r.home.country)}</span><span class="${st.foreign_hops.length ? "warn" : ""}">${st.foreign_hops.length ? st.foreign_hops.join(", ") : "nenhum"}</span>
+        </div>
+        ${r.dest.reported ? `<div class="note">A base diz que ${esc(r.dest.ip)} fica em ${esc(r.dest.reported.city)}, ${esc(r.dest.reported.country)}, mas com ${fmt(p.min,1)} ms isso é impossível: é anycast, você está sendo atendido perto de ${esc(dg.city)}.</div>` : ""}
+      </div>
+      <div class="block"><h4>Caminho lógico</h4>
+        <div class="kv">
+          <span>Saltos</span><span>${st.hops_total}</span>
+          <span>Respondendo / mudos</span><span>${st.hops_responding} / ${st.hops_silent}</span>
+          <span>Saltos privados (sua rede + CGNAT/operadora)</span><span>${st.hops_private}</span>
+          <span>Maior aumento de latência</span><span>${st.worst_jump ? `salto ${st.worst_jump.ttl} (+${fmt(st.worst_jump.delta)} ms)` : "—"}</span>
+          <span>Geolocalizações corrigidas</span><span>${st.implausible_geo_hops.length ? "saltos " + st.implausible_geo_hops.join(", ") : "nenhuma"}</span>
+        </div>
+        <h4 style="margin-top:10px">Redes (AS) atravessadas</h4>
+        <div class="chips">${st.asns.map(a => `<span>AS${a.asn} ${esc(a.org || "")}</span>`).join("") || "—"}</div>
+      </div>
+    </div>
+    <h4 style="margin:16px 0 6px;color:var(--muted)">Saltos (3 sondas ICMP por salto)</h4>
+    <div style="overflow:auto">
+    <table>
+      <thead><tr><th class="num">#</th><th>IP / hostname</th><th>Local</th><th>Rede</th>
+        <th class="num">mín</th><th class="num">méd</th><th class="num">máx</th><th class="num">desvio</th><th class="num">Δ</th><th class="num">perda</th><th></th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+    <p class="note">Δ = quanto a latência média aumentou em relação ao salto anterior que respondeu. Perda em saltos intermediários costuma ser só o roteador limitando respostas ICMP;
+      só preocupa se continuar até o destino. Saltos "mudos" (*) não respondem a ICMP, não significa problema.</p>
+    <details><summary>Saída bruta do traceroute</summary><pre>${esc(r.raw)}</pre></details>`;
+  d.querySelectorAll("tr.hop").forEach(tr => tr.addEventListener("click", () => {
+    const h = r.hops.find(x => String(x.ttl) === tr.dataset.ttl);
+    if (h?.geo) L.popup().setLatLng([h.geo.lat, h.geo.lon]).setContent(hopPopup(h, r)).openOn(map);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }));
+}
+
+async function run(key) {
+  results[key] = "loading"; renderCard(key); renderLegend(); renderDetail(key);
+  let out;
+  try {
+    const res = await fetch(`/api/trace?target=${encodeURIComponent(key)}`);
+    out = await res.json();
+  } catch (e) {
+    out = { error: String(e) };
+  }
+  if (!TARGETS[key]) return; // removida enquanto medía
+  results[key] = out;
+  renderCard(key); draw(key); renderLegend(); renderDetail(key);
+  scheduleHistory();
+}
+
+async function runAll() {
+  const btn = $("#runAll"); btn.disabled = true;
+  $("#globalStatus").innerHTML = '<span class="spin"></span> medindo (leva ~30–60 s)…';
+  const t0 = Date.now();
+  await Promise.all(Object.keys(TARGETS).map(run));
+  fitAll();
+  $("#globalStatus").textContent = `concluído em ${((Date.now() - t0) / 1000).toFixed(0)} s`;
+  btn.disabled = false;
+}
+
+(async () => {
+  const list = await (await fetch("/api/targets")).json();
+  TARGETS = Object.fromEntries(list.map(t => [t.key, t]));
+  for (const k in TARGETS) visible[k] = true;
+  initCardEvents();
+  renderCards();
+  $("#runAll").onclick = runAll;
+  $("#range").addEventListener("click", e => {
+    const b = e.target.closest("button[data-h]"); if (!b) return;
+    histHours = +b.dataset.h;
+    document.querySelectorAll("#range button").forEach(x => x.classList.toggle("on", x === b));
+    loadHistory();
+  });
+  let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(renderHistory, 200); });
+  setInterval(() => { for (const k in TARGETS) { renderTracePart(k); markLive(k); } }, 5000);
+  connectLive();
+  loadHistory();
+  try {
+    HOME = await (await fetch("/api/home")).json();
+    if (HOME.error) throw new Error(HOME.error);
+    $("#home").textContent = `Você: ${HOME.city}, ${HOME.country} · AS${HOME.asn} ${HOME.org}`;
+    drawHome(); map.setView([HOME.lat, HOME.lon], 4);
+  } catch (e) { $("#home").textContent = "não consegui localizar você: " + e.message; }
+  // reaproveita o último traceroute que o servidor já fez; só mede o que falta
+  const last = await (await fetch("/api/last")).json();
+  for (const k in last) if (TARGETS[k]) { results[k] = last[k]; renderCard(k); draw(k); renderDetail(k); }
+  renderLegend();
+  const missing = Object.keys(TARGETS).filter(k => !results[k]);
+  if (missing.length) { await Promise.all(missing.map(run)); }
+  fitAll();
+})();
+</script>
+</body>
+</html>

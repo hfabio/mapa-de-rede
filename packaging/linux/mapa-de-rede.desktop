@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Mapa de rede
+Comment=Mostra por onde passam as rotas da sua internet, com latência ao vivo e histórico
+Exec=mapa-de-rede
+Icon=mapa-de-rede
+Terminal=false
+Categories=Network;Utility;

@@ -1,0 +1,19 @@
+# binários e saídas de build
+/mapa-de-rede
+/mapa-de-rede.exe
+/build/
+/dist/
+*.syso
+rsrc_windows_*
+
+# dados locais (o app guarda na pasta de dados do usuário, mas versões antigas
+# gravavam ao lado do executável): histórico, rotas, cache de IPs, log
+geo_cache.json
+targets.json
+config.json
+historico/
+*.log
+
+# editor / ferramentas locais
+.claude/
+.DS_Store
