@@ -93,7 +93,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: build (universal: Apple Silicon + Intel)
+      - name: "build universal (Apple Silicon + Intel)"
         env:
           CGO_ENABLED: "1" # a bandeja no macOS usa Cocoa via cgo
         run: |
